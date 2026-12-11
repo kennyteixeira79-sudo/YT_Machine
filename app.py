@@ -80,7 +80,7 @@ def create_job():
         return jsonify(error="Nenhum link indicado"), 400
 
     job_id = uuid.uuid4().hex[:10]
-    job_dir = os.path.join(DOWNLOAD_DIR, job_id)
+    job_dir = DOWNLOAD_DIR  # todos os MP3 ficam diretamente em downloads/
     os.makedirs(job_dir, exist_ok=True)
     items = [{"url": u, "status": "em fila", "progress": 0, "title": None, "file": None, "error": None}
              for u in urls]
@@ -120,16 +120,33 @@ def job_zip(job_id):
                      download_name=f"musicas-{job_id}.zip")
 
 
-@app.delete("/api/jobs/<job_id>")
-def delete_job(job_id):
-    job = jobs.get(job_id) or abort(404)
+def any_running():
     with lock:
-        running = any(it["status"] not in ("concluído", "erro") for it in job["items"])
-    if running:
+        return any(it["status"] not in ("concluído", "erro")
+                   for job in jobs.values() for it in job["items"])
+
+
+@app.get("/api/downloads")
+def downloads_info():
+    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+    mp3s = [f for _, _, fs in os.walk(DOWNLOAD_DIR) for f in fs if f.endswith(".mp3")]
+    return jsonify(count=len(mp3s))
+
+
+@app.delete("/api/downloads")
+def delete_downloads():
+    """Apaga TODO o conteúdo de downloads/ (só quando nada está a converter)."""
+    if any_running():
         return jsonify(error="Ainda há conversões a decorrer"), 409
-    shutil.rmtree(job["dir"], ignore_errors=True)
-    jobs.pop(job_id, None)
-    return jsonify(ok=True)
+    removed = 0
+    for entry in os.scandir(DOWNLOAD_DIR):
+        if entry.is_dir():
+            shutil.rmtree(entry.path, ignore_errors=True)  # subpastas da versão antiga
+        else:
+            os.remove(entry.path)
+            removed += entry.name.endswith(".mp3")
+    jobs.clear()
+    return jsonify(ok=True, removed=removed)
 
 
 if __name__ == "__main__":

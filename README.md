@@ -17,7 +17,7 @@ python app.py
 Abre http://127.0.0.1:5000
 
 ## Notas
-- Os ficheiros ficam em `downloads/<id>/`. Apaga a pasta quando quiseres.
+- Todos os MP3 ficam diretamente em `downloads/`, de todas as listas. O botão "Limpar lista" pergunta se queres apagá-los também.
 - Se começar a falhar com erros do YouTube, atualiza o yt-dlp: `pip install -U yt-dlp`
   (o YouTube muda com frequência e o yt-dlp acompanha).
 - Links de playlist: só é descarregado o vídeo indicado (`noplaylist`).

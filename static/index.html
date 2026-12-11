@@ -16,6 +16,11 @@
   .row { display:flex; gap:10px; align-items:center; margin-top: 12px; flex-wrap: wrap; }
   button, a.btn { background: var(--accent); color:#fff; border:0; padding:10px 16px; border-radius:8px; font-size:14px; cursor:pointer; text-decoration:none; }
   button.secondary { background:#fff; color:var(--text); border:1px solid #d1d5db; }
+  button.danger { background: var(--err); }
+  dialog { border:0; border-radius:10px; padding:20px; max-width:540px; box-shadow:0 10px 30px rgba(0,0,0,.2); }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  dialog p { margin:0 0 16px; line-height:1.4; }
+  dialog .row { justify-content:flex-end; margin-top:0; }
   button:disabled { opacity:.5; cursor: default; }
   a.btn.hidden { display:none; }
   .summary { color: var(--muted); font-size: 14px; }
@@ -43,18 +48,27 @@
     <textarea id="urls" placeholder="https://www.youtube.com/watch?v=...&#10;https://youtu.be/..."></textarea>
     <div class="row">
       <button id="go">Converter</button>
-      <button id="clear" class="secondary">Limpar</button>
+      <button id="clear" class="secondary">Limpar lista</button>
       <a id="zip" class="btn hidden" href="#">Descarregar tudo (ZIP)</a>
       <span id="summary" class="summary"></span>
     </div>
   </div>
 
   <div class="card" id="results" hidden><ul id="list"></ul></div>
+
+  <dialog id="ask">
+    <p id="ask-text"></p>
+    <div class="row">
+      <button class="secondary" value="cancel">Cancelar</button>
+      <button class="secondary" value="list">Só limpar a lista</button>
+      <button class="danger" value="all">Limpar e apagar ficheiros</button>
+    </div>
+  </dialog>
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
-let timer = null, currentJob = null, running = false;
+let timer = null, running = false;
 
 $("go").onclick = async () => {
   const urls = $("urls").value;
@@ -65,28 +79,44 @@ $("go").onclick = async () => {
   const r = await fetch("/api/jobs", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ urls }) });
   const data = await r.json();
   if (!r.ok) { alert(data.error || "Erro"); $("go").disabled = false; $("clear").disabled = false; return; }
-  if (currentJob) fetch(`/api/jobs/${currentJob}`, { method: "DELETE" });
-  currentJob = data.job_id; running = true;
+  running = true;
   $("results").hidden = false;
   clearInterval(timer);
   timer = setInterval(() => poll(data.job_id), 1000);
   poll(data.job_id);
 };
 
-$("clear").onclick = async () => {
-  if (running) return;
-  if (currentJob) {
-    const hasFiles = document.querySelector("#list li.done");
-    if (hasFiles && !confirm("Isto apaga os MP3 desta conversão do disco. Já descarregaste os que querias?")) return;
-    await fetch(`/api/jobs/${currentJob}`, { method: "DELETE" });
-    currentJob = null;
-  }
+function ask(text) {
+  return new Promise(resolve => {
+    const dlg = $("ask");
+    $("ask-text").textContent = text;
+    dlg.querySelectorAll("button").forEach(btn => btn.onclick = () => { dlg.close(); resolve(btn.value); });
+    dlg.oncancel = () => resolve("cancel");  // tecla Esc
+    dlg.showModal();
+  });
+}
+
+function clearList() {
+  clearInterval(timer);
   $("urls").value = "";
   $("list").innerHTML = "";
   $("results").hidden = true;
   $("summary").textContent = "";
   $("zip").classList.add("hidden");
   $("urls").focus();
+}
+
+$("clear").onclick = async () => {
+  if (running) return;
+  const { count } = await (await fetch("/api/downloads")).json();
+  if (count === 0) return clearList();
+  const choice = await ask(`Queres apagar também os ${count} MP3 que estão na pasta downloads/? Isto inclui ficheiros de listas anteriores e não pode ser desfeito.`);
+  if (choice === "cancel") return;
+  if (choice === "all") {
+    const r = await fetch("/api/downloads", { method: "DELETE" });
+    if (!r.ok) { alert((await r.json()).error || "Erro ao apagar"); return; }
+  }
+  clearList();
 };
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
