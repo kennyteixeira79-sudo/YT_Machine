@@ -15,6 +15,7 @@
   textarea { width:100%; min-height: 160px; font: 14px ui-monospace, monospace; padding:10px; border:1px solid #d1d5db; border-radius:8px; resize: vertical; }
   .row { display:flex; gap:10px; align-items:center; margin-top: 12px; flex-wrap: wrap; }
   button, a.btn { background: var(--accent); color:#fff; border:0; padding:10px 16px; border-radius:8px; font-size:14px; cursor:pointer; text-decoration:none; }
+  button.secondary { background:#fff; color:var(--text); border:1px solid #d1d5db; }
   button:disabled { opacity:.5; cursor: default; }
   a.btn.hidden { display:none; }
   .summary { color: var(--muted); font-size: 14px; }
@@ -42,6 +43,7 @@
     <textarea id="urls" placeholder="https://www.youtube.com/watch?v=...&#10;https://youtu.be/..."></textarea>
     <div class="row">
       <button id="go">Converter</button>
+      <button id="clear" class="secondary">Limpar</button>
       <a id="zip" class="btn hidden" href="#">Descarregar tudo (ZIP)</a>
       <span id="summary" class="summary"></span>
     </div>
@@ -52,20 +54,39 @@
 
 <script>
 const $ = id => document.getElementById(id);
-let timer = null;
+let timer = null, currentJob = null, running = false;
 
 $("go").onclick = async () => {
   const urls = $("urls").value;
   if (!urls.trim()) return;
   $("go").disabled = true;
+  $("clear").disabled = true;
   $("zip").classList.add("hidden");
   const r = await fetch("/api/jobs", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ urls }) });
   const data = await r.json();
-  if (!r.ok) { alert(data.error || "Erro"); $("go").disabled = false; return; }
+  if (!r.ok) { alert(data.error || "Erro"); $("go").disabled = false; $("clear").disabled = false; return; }
+  if (currentJob) fetch(`/api/jobs/${currentJob}`, { method: "DELETE" });
+  currentJob = data.job_id; running = true;
   $("results").hidden = false;
   clearInterval(timer);
   timer = setInterval(() => poll(data.job_id), 1000);
   poll(data.job_id);
+};
+
+$("clear").onclick = async () => {
+  if (running) return;
+  if (currentJob) {
+    const hasFiles = document.querySelector("#list li.done");
+    if (hasFiles && !confirm("Isto apaga os MP3 desta conversão do disco. Já descarregaste os que querias?")) return;
+    await fetch(`/api/jobs/${currentJob}`, { method: "DELETE" });
+    currentJob = null;
+  }
+  $("urls").value = "";
+  $("list").innerHTML = "";
+  $("results").hidden = true;
+  $("summary").textContent = "";
+  $("zip").classList.add("hidden");
+  $("urls").focus();
 };
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
@@ -91,7 +112,7 @@ async function poll(jobId) {
   const finished = done + err === items.length;
   $("summary").textContent = `${done}/${items.length} concluídos${err ? ` · ${err} com erro` : ""}`;
   if (done > 0) { $("zip").href = `/api/jobs/${jobId}/zip`; $("zip").classList.remove("hidden"); }
-  if (finished) { clearInterval(timer); $("go").disabled = false; }
+  if (finished) { clearInterval(timer); running = false; $("go").disabled = false; $("clear").disabled = false; }
 }
 </script>
 </body>

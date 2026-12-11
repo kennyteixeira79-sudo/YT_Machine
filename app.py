@@ -1,6 +1,7 @@
 """Conversor em lote YouTube -> MP3 (128 kbps). Corre localmente: python app.py"""
 import io
 import os
+import shutil
 import threading
 import uuid
 import zipfile
@@ -117,6 +118,18 @@ def job_zip(job_id):
     buf.seek(0)
     return send_file(buf, mimetype="application/zip", as_attachment=True,
                      download_name=f"musicas-{job_id}.zip")
+
+
+@app.delete("/api/jobs/<job_id>")
+def delete_job(job_id):
+    job = jobs.get(job_id) or abort(404)
+    with lock:
+        running = any(it["status"] not in ("concluído", "erro") for it in job["items"])
+    if running:
+        return jsonify(error="Ainda há conversões a decorrer"), 409
+    shutil.rmtree(job["dir"], ignore_errors=True)
+    jobs.pop(job_id, None)
+    return jsonify(ok=True)
 
 
 if __name__ == "__main__":
